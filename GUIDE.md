@@ -19,7 +19,7 @@
 | 항목 | 현재 근거 |
 | --- | --- |
 | 설계 및 자동화 | [구성도 PNG](docs/architecture.png) · [실습 스크립트](scripts/lab.py) · [IAM 정책 생성기](scripts/policy.py) |
-| 실제 로컬 실행 | [Docker 로그](docs/local-test.log) · [404 재현과 해결](docs/troubleshooting.md) · 오프라인 테스트 11건 통과 |
+| 실제 로컬 실행 | [Docker 로그](docs/local-test.log) · [404 재현과 해결](docs/troubleshooting.md) · 오프라인 테스트 15건 통과 |
 | AWS 인증 및 배포 | 로컬 SDK에 자격 증명이 없어 STS 호출 전 중단. AWS 자원 생성·삭제 미실행 |
 | 실제 URL / 검증 시각 | 미발급 / 미검증 |
 | 외부 응답 / EC2의 Docker 화면 | 미촬영 / 미촬영 |
@@ -110,7 +110,7 @@ python scripts/lab.py cleanup --confirm "$RUN"
 python scripts/lab.py inspect
 ```
 
-같은 계정·실습 ID와 자원 목록을 대조한 뒤에만 종료한다. [정리 체크리스트](docs/cleanup-checklist.md)에 종료 근거를 남긴다. [장애 분석 및 평가 질문](docs/troubleshooting.md)에서 외부 접속 실패, IAM 거부, 트래픽 증가와 비용 추적 순서를 확인할 수 있다.
+같은 계정·실습 ID와 자원 목록을 대조한 뒤에만 종료한다. 종료 요청 전에 루트 EBS 한 개와 기본 네트워크 인터페이스 한 개의 ID, 연결 상태와 자동 삭제 설정을 검사한다. 목록이 다르면 종료 요청을 보내지 않는다. 초기화 중이라면 잠시 후 다시 조회하고, 추가 장치가 있다면 소유자와 연결 목적을 확인한다. 이미 종료 중인 인스턴스는 종료가 끝날 때까지 기다린다. [정리 체크리스트](docs/cleanup-checklist.md)에 종료 근거를 남긴다. [장애 분석 및 평가 질문](docs/troubleshooting.md)에서 외부 접속 실패, IAM 거부, 트래픽 증가와 비용 추적 순서를 확인할 수 있다.
 
 ---
 

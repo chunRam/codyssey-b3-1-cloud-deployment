@@ -102,8 +102,17 @@ class LabTests(unittest.TestCase):
             PublicIpAddress=IP,
             SubnetId="subnet-1",
             SecurityGroups=[{"GroupId": "sg-1"}],
-            BlockDeviceMappings=[{"Ebs": {"VolumeId": "volume-1", "DeleteOnTermination": True}}],
+            RootDeviceName="/dev/xvda",
+            BlockDeviceMappings=[{
+                "DeviceName": "/dev/xvda",
+                "Ebs": {"VolumeId": "volume-1", "DeleteOnTermination": True},
+            }],
+            NetworkInterfaces=[{
+                "NetworkInterfaceId": "eni-1",
+                "Attachment": {"DeviceIndex": 0, "DeleteOnTermination": True},
+            }],
         )
+        d["eni"].update(Attachment={"InstanceId": "instance-1"})
         d["volume"].update(Size=8, Encrypted=True)
         d["vpc"].update(CidrBlock="10.0.0.0/16")
         d["subnet"].update(CidrBlock="10.0.1.0/24")
@@ -232,6 +241,54 @@ class LabTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.cleanup(self.ec, self.s)
         self.assertNotIn("TerminateInstances", dict(self.ec.calls))
+
+    def test_unexpected_network_attachment_blocks_termination(self):
+        d = self.launch()
+        interfaces = d["instance"]["NetworkInterfaces"]
+        interfaces.append({"NetworkInterfaceId": "eni-other",
+                           "Attachment": {"DeviceIndex": 1, "DeleteOnTermination": True}})
+        with self.assertRaisesRegex(ValueError, "ENI"):
+            lab.cleanup(self.ec, self.s)
+        interfaces.pop()
+        interfaces[0]["Attachment"]["DeleteOnTermination"] = False
+        with self.assertRaisesRegex(ValueError, "ENI"):
+            lab.cleanup(self.ec, self.s)
+        interfaces[0]["Attachment"]["DeleteOnTermination"] = True
+        d["eni"]["Attachment"]["InstanceId"] = "instance-other"
+        with self.assertRaisesRegex(ValueError, "ENI"):
+            lab.cleanup(self.ec, self.s)
+        self.assertNotIn("TerminateInstances", dict(self.ec.calls))
+
+    def test_missing_root_disk_blocks_termination(self):
+        d = self.launch()
+        d["instance"]["BlockDeviceMappings"] = []
+        with self.assertRaisesRegex(ValueError, "루트 디스크"):
+            lab.cleanup(self.ec, self.s)
+        self.assertNotIn("TerminateInstances", dict(self.ec.calls))
+
+    def test_already_terminating_is_waited_for(self):
+        d = self.launch()
+        d["instance"]["State"]["Name"] = "shutting-down"
+        waiter = Mock()
+        def finish(**kwargs):
+            d["instance"]["State"]["Name"] = "terminated"
+            d.pop("volume")
+            d.pop("eni")
+        waiter.wait.side_effect = finish
+        self.ec.get_waiter = Mock(return_value=waiter)
+        lab.cleanup(self.ec, self.s)
+        waiter.wait.assert_called_once_with(InstanceIds=["instance-1"])
+        self.assertNotIn("TerminateInstances", dict(self.ec.calls))
+        self.assertEqual(self.s["phase"], "cleaned")
+
+    def test_partial_host_fingerprint_denied_before_ssh(self):
+        self.launch()
+        self.ec.get_console_output = Mock(return_value={"Output": "256 SHA256:fixtureXYZ host"})
+        with patch("lab.subprocess.check_output",
+                   side_effect=[b"scan", b"256 SHA256:fixture key"]) as calls:
+            with self.assertRaisesRegex(ValueError, "지문"):
+                lab.verify(self.ec, self.s)
+            self.assertEqual(calls.call_count, 2)
 
     def test_duplicate_tagged_resources(self):
         self.ec.describe_instances = Mock(return_value={"Reservations": [{"Instances": [{}, {}]}]})

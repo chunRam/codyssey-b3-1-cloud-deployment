@@ -277,8 +277,31 @@ def permissions(entries):
     return sorted(result)
 
 
+def check_attachments(s, found):
+    """Only the lab's root disk and primary network interface may be auto-deleted."""
+    instance = found["instance"]
+    disks = instance.get("BlockDeviceMappings", [])
+    require(
+        len(disks) == 1 and "volume" in found
+        and disks[0].get("DeviceName") == instance.get("RootDeviceName")
+        and disks[0].get("Ebs", {}).get("VolumeId") == s["volume"]
+        and disks[0]["Ebs"].get("DeleteOnTermination") is True,
+        "루트 디스크의 ID, 개수 또는 자동 삭제 설정 불일치. 수동 확인 필요",
+    )
+    interfaces = instance.get("NetworkInterfaces", [])
+    require(
+        len(interfaces) == 1 and "eni" in found
+        and interfaces[0].get("NetworkInterfaceId") == s["eni"]
+        and interfaces[0].get("Attachment", {}).get("DeviceIndex") == 0
+        and interfaces[0]["Attachment"].get("DeleteOnTermination") is True
+        and found["eni"].get("Attachment", {}).get("InstanceId") == s["instance"],
+        "기본 ENI의 ID, 연결 대상, 개수 또는 자동 삭제 설정 불일치. 수동 확인 필요",
+    )
+
+
 def network(s, found):
     require(set(found) == set(KINDS) - {"eip"}, "리소스 수 또는 EIP 확인 필요")
+    check_attachments(s, found)
     i, rt, sg = (found[k] for k in ("instance", "rt", "sg"))
     require(
         all(found[k]["VpcId"] == s["vpc"] for k in ("instance", "sg", "subnet", "rt", "eni"))
@@ -309,12 +332,7 @@ def network(s, found):
         "SG 범위 확인 필요",
     )
     require(
-        found["volume"]["Encrypted"]
-        and found["volume"]["Size"] == 8
-        and any(
-            m["Ebs"]["VolumeId"] == s["volume"] and m["Ebs"]["DeleteOnTermination"]
-            for m in i["BlockDeviceMappings"]
-        ),
+        found["volume"]["Encrypted"] and found["volume"]["Size"] == 8,
         "루트 볼륨 확인 필요",
     )
     return public(i.get("PublicIpAddress", ""))
@@ -334,7 +352,7 @@ def verify(ec, s):
         .split()[1]
     )
     require(
-        fingerprint.startswith("SHA256:") and fingerprint in output,
+        fingerprint.startswith("SHA256:") and fingerprint in output.split(),
         "콘솔 SSH 호스트 지문 불일치 또는 초기화 중. 접속 중단",
     )
     hosts = LOCAL / "known_hosts"
@@ -407,14 +425,10 @@ def cleanup(ec, s):
     found = inventory(ec, s)
     require("eip" not in found, "예상 외 EIP. 자동 해제하지 않음")
     if "instance" in found and found["instance"]["State"]["Name"] != "terminated":
-        for disk in found["instance"].get("BlockDeviceMappings", []):
-            require(
-                disk.get("Ebs", {}).get("VolumeId") == s.get("volume")
-                and disk.get("Ebs", {}).get("DeleteOnTermination"),
-                "알 수 없는 디스크 또는 자동 삭제 설정 변경. 수동 확인 필요",
-            )
         iid = s["instance"]
-        ec.terminate_instances(InstanceIds=[iid])
+        if found["instance"]["State"]["Name"] != "shutting-down":
+            check_attachments(s, found)
+            ec.terminate_instances(InstanceIds=[iid])
         ec.get_waiter("instance_terminated").wait(InstanceIds=[iid])
         record(s, f"{iid} terminated")
     for _ in range(25):
