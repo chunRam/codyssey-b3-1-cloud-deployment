@@ -1,0 +1,23 @@
+LOCAL ONLY | intentional route mismatch
+GET / -> Hello Cloud
+200
+GET /health -> Not Found
+404
+GET /healthz -> OK
+200
+[local] - - [17/Dec/2026:19:28:22 +0000] "GET /health HTTP/1.1" 404 10 "-" "curl/8.7.1"
+[local] - - [17/Dec/2026:19:28:22 +0000] "GET /healthz HTTP/1.1" 200 3 "-" "curl/8.7.1"
+LOCAL ONLY | project configuration
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+b31-test-30020  Up Less than a second  80/tcp, 127.0.0.1:32780->8080/tcp
+GET / -> Hello Cloud
+200
+GET /health -> OK
+200
+GET /healthz -> Not Found
+404
+GET /missing -> Not Found
+404
+[local] - - [17/Dec/2026:19:28:22 +0000] "GET /health HTTP/1.1" 200 3 "-" "curl/8.7.1"
+[local] - - [17/Dec/2026:19:28:22 +0000] "GET /healthz HTTP/1.1" 404 10 "-" "curl/8.7.1"
